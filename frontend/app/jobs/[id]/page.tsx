@@ -36,33 +36,52 @@ export default function JobPage() {
   const { id } = useParams<{ id: string }>();
   const [job, setJob] = useState<JobData | null>(null);
   const [tab, setTab] = useState<Tab>("Transcript");
+  const [pollError, setPollError] = useState("");
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let failures = 0;
 
     async function poll() {
       try {
         const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/jobs/${id}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          failures += 1;
+          if (res.status === 404) {
+            setPollError("Job not found.");
+            if (interval) clearInterval(interval);
+          } else if (failures >= 3) {
+            setPollError("Unable to reach the processing service. Retrying...");
+          }
+          return;
+        }
         const data: JobData = await res.json();
+        failures = 0;
+        setPollError("");
         setJob(data);
         if (data.status === "complete" || data.status === "failed") {
-          clearInterval(interval);
+          if (interval) clearInterval(interval);
         }
-      } catch {
-        // network blip — keep polling
+      } catch (error) {
+        failures += 1;
+        if (failures >= 3) {
+          setPollError(error instanceof Error ? error.message : "Network error while polling.");
+        }
       }
     }
 
     poll();
     interval = setInterval(poll, 2500);
-    return () => clearInterval(interval);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
   }, [id]);
 
   if (!job) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh] text-zinc-500">
-        Loading…
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-zinc-500 gap-3">
+        <p>Loading…</p>
+        {pollError && <p className="text-sm text-red-400">{pollError}</p>}
       </div>
     );
   }
@@ -89,6 +108,12 @@ export default function JobPage() {
       {failed && (
         <div className="rounded-xl border border-red-800 bg-red-900/20 p-4 text-red-400 text-sm">
           {job.error || "An unknown error occurred."}
+        </div>
+      )}
+
+      {pollError && !failed && (
+        <div className="rounded-xl border border-yellow-800 bg-yellow-900/20 p-4 text-yellow-300 text-sm mb-6">
+          {pollError}
         </div>
       )}
 

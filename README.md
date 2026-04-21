@@ -22,6 +22,7 @@ Required keys in `.env`:
 - `OPENAI_API_KEY` — required when `AI_PROVIDER=openai`
 - `ASSEMBLYAI_API_KEY` — transcription (free tier: 100 hours)
 - `POSTGRES_PASSWORD` — any string (local only)
+- `ALLOWED_ORIGINS` — comma-separated frontend origins allowed to call the backend
 
 ## Investor demo (easiest)
 
@@ -100,6 +101,7 @@ ASSEMBLYAI_API_KEY=...
 SHOTSTACK_ENV=stage
 MAX_FILE_SIZE_MB=50
 MAX_SHORTS=3
+ALLOWED_ORIGINS=https://your-frontend-domain
 ```
 
 To keep using Anthropic instead, set `AI_PROVIDER=anthropic` and
@@ -124,6 +126,10 @@ Set these on the frontend:
 NEXT_PUBLIC_API_URL=/api
 INTERNAL_API_URL=http://${{clipforge-backend.RAILWAY_PRIVATE_DOMAIN}}:${{clipforge-backend.PORT}}
 ```
+
+If you enable backend request gating with `REQUIRE_AUTH=true`, set the same
+secret `APP_API_KEY` on backend, worker, and frontend. The browser still calls
+same-origin `/api`; the Next.js proxy injects the private header server-side.
 
 `NEXT_PUBLIC_API_URL=/api` keeps browser requests same-origin. The Next.js API and
 storage route handlers proxy to `INTERNAL_API_URL` at runtime, so the frontend does
@@ -173,7 +179,11 @@ For production storage, keep these values:
 
 On Render, the frontend expects the backend API to be available at:
 
-- `https://clipforge-backend.onrender.com/api`
+- same-origin `/api`, proxied by the frontend service to `INTERNAL_API_URL`
+
+The Render blueprint defaults `ALLOWED_ORIGINS` to
+`https://clipforge-frontend.onrender.com`. Change it if your frontend service
+uses a different public hostname.
 
 ## Switch to Cloudflare R2 (production storage)
 
@@ -210,5 +220,16 @@ Upload → Transcribe (AssemblyAI) → Generate posts (configured AI provider) �
 ```
 
 Each step runs in a Celery worker. The frontend polls `/api/jobs/{id}` every 2.5s for status.
+
+## Verification
+
+Use these checks before deploying changes:
+
+```bash
+cd backend && python -m unittest discover -s tests
+cd ../frontend && npm ci && npm run typecheck && npm run build
+docker build -t clipforge-backend ../backend
+docker build -t clipforge-frontend .
+```
 
 # Mahoraga

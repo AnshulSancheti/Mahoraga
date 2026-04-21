@@ -24,6 +24,7 @@ services:
     environment:
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-/api}
       - INTERNAL_API_URL=${INTERNAL_API_URL:-http://backend:8000}
+      - APP_API_KEY=${APP_API_KEY}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.frontend.rule=Host(`${DOMAIN}`)"
@@ -57,6 +58,9 @@ services:
       - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-500}
       - FILE_TTL_HOURS=${FILE_TTL_HOURS:-24}
       - MAX_SHORTS=${MAX_SHORTS:-8}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://${DOMAIN}}
+      - REQUIRE_AUTH=${REQUIRE_AUTH:-false}
+      - APP_API_KEY=${APP_API_KEY}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.backend.rule=Host(`${DOMAIN}`) && PathPrefix(`/api`)"
@@ -71,15 +75,21 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/ready').read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   worker:
     build: ./backend
-    command: celery -A workers.pipeline.celery_app worker --loglevel=info --concurrency=2
     restart: unless-stopped
     environment:
+      - SERVICE_TYPE=worker
       - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/vidpipeline
       - REDIS_URL=redis://redis:6379/0
+      - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-1}
       - AI_PROVIDER=${AI_PROVIDER:-anthropic}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
@@ -94,6 +104,9 @@ services:
       - R2_BUCKET=${R2_BUCKET}
       - R2_PUBLIC_URL=${R2_PUBLIC_URL}
       - MAX_SHORTS=${MAX_SHORTS:-8}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://${DOMAIN}}
+      - REQUIRE_AUTH=${REQUIRE_AUTH:-false}
+      - APP_API_KEY=${APP_API_KEY}
     volumes:
       - storage_data:/app/storage
     networks:
@@ -102,7 +115,7 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
@@ -128,6 +141,11 @@ services:
       - redis_data:/data
     networks:
       - web
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:

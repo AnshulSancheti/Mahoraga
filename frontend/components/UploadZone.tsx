@@ -14,6 +14,7 @@ export default function UploadZone({ onUpload }: Props) {
 
   const handle = useCallback(
     async (file: File) => {
+      if (loading) return;
       setError("");
       setLoading(true);
       try {
@@ -23,28 +24,31 @@ export default function UploadZone({ onUpload }: Props) {
         setLoading(false);
       }
     },
-    [onUpload]
+    [loading, onUpload]
   );
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       setDragging(false);
+      if (loading) return;
       const file = e.dataTransfer.files[0];
       if (file) handle(file);
     },
-    [handle]
+    [handle, loading]
   );
 
   const onInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (loading) return;
     const file = e.target.files?.[0];
     if (file) handle(file);
+    e.target.value = "";
   };
 
   return (
     <div className="w-full max-w-xl">
       <label
-        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragOver={(e) => { e.preventDefault(); if (!loading) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={`

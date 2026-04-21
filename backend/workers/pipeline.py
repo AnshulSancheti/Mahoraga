@@ -18,6 +18,10 @@ celery_app = Celery(
 celery_app.conf.task_serializer = "json"
 celery_app.conf.result_serializer = "json"
 celery_app.conf.worker_concurrency = settings.celery_concurrency
+celery_app.conf.task_acks_late = True
+celery_app.conf.task_reject_on_worker_lost = True
+celery_app.conf.task_time_limit = settings.celery_task_time_limit_seconds
+celery_app.conf.task_soft_time_limit = settings.celery_task_soft_time_limit_seconds
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -38,16 +42,23 @@ def _get_local_video(job: Job) -> tuple[str, bool]:
     storage_type = (settings.storage_type or "local").lower()
     if storage_type in {"db", "r2", "s3"}:
         suffix = os.path.splitext(job.video_path)[1] or ".mp4"
-        tmp = tempfile.mktemp(suffix=suffix)
+        tmp = _tmp_path(suffix=suffix)
         storage.download_to_tmp(job.video_path, tmp)
         return tmp, True
     return storage.local_path(job.video_path), False
+
+
+def _tmp_path(*, suffix: str) -> str:
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    os.close(fd)
+    return path
 
 
 # ── Main task ─────────────────────────────────────────────────────────────────
 
 @celery_app.task(bind=True, max_retries=0)
 def process_video(self, job_id: str):
+    settings.validate_runtime()
     db = SessionLocal()
     tmp_video = None
 
@@ -137,7 +148,7 @@ def process_video(self, job_id: str):
 
             else:
                 # ── R2: concat → upload → Shotstack enhance ──────────────────
-                tmp_raw = tempfile.mktemp(suffix=".mp4")
+                tmp_raw = _tmp_path(suffix=".mp4")
                 try:
                     ffmpeg_service.concat_segments(
                         input_path=local_path,
