@@ -11,7 +11,7 @@ $composeArgs = @(
 if (-not (Test-Path ".env")) {
   Copy-Item ".env.example" ".env"
   Write-Host "Created .env from .env.example."
-  Write-Host "Fill in ANTHROPIC_API_KEY and ASSEMBLYAI_API_KEY, then rerun this script."
+  Write-Host "Fill in ASSEMBLYAI_API_KEY and the API key for AI_PROVIDER, then rerun this script."
   exit 1
 }
 
@@ -27,8 +27,23 @@ foreach ($line in Get-Content ".env") {
   }
 }
 
+$provider = $envValues["AI_PROVIDER"]
+if ([string]::IsNullOrWhiteSpace($provider)) {
+  $provider = "anthropic"
+}
+
+$required = @("ASSEMBLYAI_API_KEY")
+if ($provider -eq "openai") {
+  $required += "OPENAI_API_KEY"
+} elseif ($provider -eq "anthropic") {
+  $required += "ANTHROPIC_API_KEY"
+} else {
+  Write-Host "AI_PROVIDER must be either 'anthropic' or 'openai'." -ForegroundColor Red
+  exit 1
+}
+
 $missing = @()
-foreach ($key in @("ANTHROPIC_API_KEY", "ASSEMBLYAI_API_KEY")) {
+foreach ($key in $required) {
   $value = $envValues[$key]
   if ([string]::IsNullOrWhiteSpace($value) -or $value -eq "..." -or $value -like "*...*") {
     $missing += $key

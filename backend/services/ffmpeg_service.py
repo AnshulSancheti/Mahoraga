@@ -2,19 +2,37 @@ import os
 import subprocess
 import tempfile
 
+FFPROBE_TIMEOUT_SECONDS = 60
+FFMPEG_TIMEOUT_SECONDS = 900
+
+
+def _run_media_command(cmd: list[str], *, timeout: int) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=timeout,
+        )
+    except (subprocess.TimeoutExpired, TimeoutError) as exc:
+        raise RuntimeError(f"Media command timed out after {timeout}s: {cmd[0]}") from exc
+    except subprocess.CalledProcessError as exc:
+        stderr = (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        preview = stderr[-1200:] if stderr else "no stderr"
+        raise RuntimeError(f"Media command failed: {cmd[0]}: {preview}") from exc
+
 
 def get_duration(video_path: str) -> float:
     """Return video duration in seconds."""
-    result = subprocess.run(
+    result = _run_media_command(
         [
             "ffprobe", "-v", "error",
             "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1",
             video_path,
         ],
-        capture_output=True,
-        text=True,
-        check=True,
+        timeout=FFPROBE_TIMEOUT_SECONDS,
     )
     return float(result.stdout.strip())
 
@@ -45,7 +63,7 @@ def concat_segments(
             "-c:a", "aac", "-b:a", "192k",
             output_path,
         ]
-        subprocess.run(cmd, check=True, capture_output=True)
+        _run_media_command(cmd, timeout=FFMPEG_TIMEOUT_SECONDS)
         return output_path
 
     # Multiple segments: cut each to a temp file, then concat
@@ -69,7 +87,7 @@ def concat_segments(
                 "-avoid_negative_ts", "make_zero",
                 tmp_path,
             ]
-            subprocess.run(cmd, check=True, capture_output=True)
+            _run_media_command(cmd, timeout=FFMPEG_TIMEOUT_SECONDS)
             tmp_files.append(tmp_path)
 
         with open(concat_list, "w") as f:
@@ -85,7 +103,7 @@ def concat_segments(
             "-c:a", "aac", "-b:a", "192k",
             output_path,
         ]
-        subprocess.run(cmd, check=True, capture_output=True)
+        _run_media_command(cmd, timeout=FFMPEG_TIMEOUT_SECONDS)
     finally:
         for p in tmp_files:
             if os.path.exists(p):
@@ -179,7 +197,7 @@ def burn_overlays(
             "-c:a", "aac", "-b:a", "192k",
             output_path,
         ]
-        subprocess.run(cmd, check=True, capture_output=True)
+        _run_media_command(cmd, timeout=FFMPEG_TIMEOUT_SECONDS)
     finally:
         for f in [hook_file, name_file, label_file, outro_file]:
             try:

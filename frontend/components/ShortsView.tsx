@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Star } from "lucide-react";
+import { resolvePublicStorageUrl } from "@/lib/publicUrls";
 
 interface Short {
   id: string;
@@ -40,10 +41,6 @@ export default function ShortsView({ shorts }: { shorts: Short[] }) {
     );
   }
 
-  // Backend serves /storage/... for local; R2 gives full URLs
-  const resolveUrl = (url: string) =>
-    url.startsWith("http") ? url : `${process.env.NEXT_PUBLIC_API_URL?.replace("/api", "")}${url}`;
-
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {shorts.map((short, i) => (
@@ -53,7 +50,7 @@ export default function ShortsView({ shorts }: { shorts: Short[] }) {
         >
           {/* Video player */}
           <video
-            src={resolveUrl(short.url)}
+            src={resolvePublicStorageUrl(short.url)}
             controls
             className="w-full aspect-video bg-black"
             preload="metadata"
@@ -77,7 +74,7 @@ export default function ShortsView({ shorts }: { shorts: Short[] }) {
             <div className="flex items-center justify-between">
               <span className="text-xs text-zinc-600">{fmtDuration(short.duration_s)}</span>
               <a
-                href={resolveUrl(short.url)}
+                href={resolvePublicStorageUrl(short.url)}
                 download={`short-${i + 1}.mp4`}
                 className="flex items-center gap-1.5 text-xs bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-3 py-1.5 rounded-lg hover:bg-indigo-500/30 transition-colors"
               >

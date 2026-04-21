@@ -1,11 +1,15 @@
 function backendBaseUrl() {
-  const raw =
-    process.env.INTERNAL_API_URL ||
-    process.env.BACKEND_URL ||
+  const raw = process.env.INTERNAL_API_URL || process.env.BACKEND_URL;
+
+  if (!raw && process.env.NODE_ENV === "production") {
+    throw new Error("INTERNAL_API_URL or BACKEND_URL is required for the production API proxy");
+  }
+
+  const fallback =
     process.env.NEXT_PUBLIC_API_URL?.replace(/\/api\/?$/, "") ||
     "http://localhost:8000";
 
-  return raw.replace(/\/+$/, "");
+  return (raw || fallback).replace(/\/+$/, "");
 }
 
 export async function proxyToBackend(
@@ -20,6 +24,10 @@ export async function proxyToBackend(
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("content-length");
+  const appApiKey = process.env.INTERNAL_APP_API_KEY || process.env.APP_API_KEY;
+  if (appApiKey) {
+    headers.set("X-App-Key", appApiKey);
+  }
 
   const init: RequestInit = {
     method: request.method,
@@ -28,7 +36,8 @@ export async function proxyToBackend(
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.arrayBuffer();
+    init.body = request.body;
+    (init as RequestInit & { duplex: "half" }).duplex = "half";
   }
 
   const response = await fetch(targetUrl, init);

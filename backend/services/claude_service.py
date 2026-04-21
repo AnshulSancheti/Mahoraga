@@ -17,6 +17,7 @@ class ShortsDesignError(RuntimeError):
 
 
 MIN_SHORT_DURATION_MS = 25_000
+MAX_SHORT_DURATION_MS = 75_000
 
 client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
@@ -398,22 +399,46 @@ Return a JSON array of exactly {max_shorts} objects. No markdown, just the array
         raw = _chat(prompt, max_tokens=2048).strip()
         raw = re.sub(r"```(?:json)?\s*", "", raw).replace("```", "").strip()
         designs = _extract_json(raw)
+        if not isinstance(designs, list):
+            raise ShortsDesignError("Shorts design failed: provider did not return a list")
+
         valid = []
-        for d in designs:
+        boundary_ms = {
+            int(s["start_ms"]) for s in transcript
+        } | {
+            int(s["end_ms"]) for s in transcript
+        }
+        transcript_duration_ms = transcript_end_ms - transcript_start_ms
+
+        for d in designs[:max_shorts]:
             if not isinstance(d, dict) or "segments" not in d or "title" not in d:
                 continue
             # Coerce to int and compute total duration
             total_ms = 0
             clean_segs = []
+            last_end_ms = -1
             for seg in d["segments"]:
                 s_ms = int(seg["start_ms"])
                 e_ms = int(seg["end_ms"])
+                if s_ms not in boundary_ms or e_ms not in boundary_ms:
+                    raise ShortsDesignError("Shorts design failed: segment does not match transcript boundaries")
+                if s_ms < transcript_start_ms or e_ms > transcript_end_ms:
+                    raise ShortsDesignError("Shorts design failed: segment is outside transcript duration")
+                if s_ms < last_end_ms:
+                    raise ShortsDesignError("Shorts design failed: segments must be chronological and non-overlapping")
                 if e_ms > s_ms:
                     clean_segs.append({"start_ms": s_ms, "end_ms": e_ms})
                     total_ms += e_ms - s_ms
+                    last_end_ms = e_ms
             if not clean_segs:
                 continue
+            if total_ms < MIN_SHORT_DURATION_MS or total_ms > MAX_SHORT_DURATION_MS:
+                raise ShortsDesignError("Shorts design failed: segment duration must be between 25 and 75 seconds")
+            if total_ms > transcript_duration_ms:
+                raise ShortsDesignError("Shorts design failed: segment duration exceeds transcript duration")
             d["segments"] = clean_segs
+            d["title"] = str(d.get("title", ""))[:80]
+            d["hook_text"] = str(d.get("hook_text", ""))[:140]
             d["duration_s"] = total_ms / 1000
             valid.append(d)
         if not valid:
